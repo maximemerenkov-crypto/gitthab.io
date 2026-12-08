@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+python-dotenv
+aiohttp
+google-genai
+easyocr
+numpy
+pillow
+python-multipart
