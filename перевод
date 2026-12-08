@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MANGA.TL — перевод манги с английского на русский</title>
+<style>
+:root{--bg:#f5f2eb;--paper:#fffdf8;--ink:#141414;--muted:#6c675d;--red:#e5254a;--ok-bg:#dff5e6;--ok:#17703c;--err-bg:#fde4e8;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body::before{content:"";position:absolute;inset:0 0 auto;height:460px;background:radial-gradient(rgba(0,0,0,.14) 1px,transparent 1.5px) 0 0/7px 7px;-webkit-mask-image:linear-gradient(#000,transparent);mask-image:linear-gradient(#000,transparent);pointer-events:none}
+.wrap{position:relative;max-width:1080px;margin:0 auto;padding:0 20px 64px}
+header{position:relative;border-bottom:2px solid var(--ink);background:rgba(245,242,235,.9)}
+header .wrap{display:flex;align-items:center;gap:18px;padding-bottom:0;height:64px}
+.logo{display:flex;align-items:center;gap:8px;font-weight:800;letter-spacing:.02em;color:inherit;text-decoration:none}
+.pill{font-size:12px;font-weight:600;border:1.5px solid var(--ink);border-radius:999px;padding:3px 10px;background:var(--paper);white-space:nowrap}
+nav{margin:0 auto;display:flex;gap:26px;font-size:14px;font-weight:500}
+nav a{color:var(--muted);text-decoration:none}nav a:hover,nav a:focus-visible{color:var(--ink)}
+h1{margin:52px 0 6px;text-align:center;font-size:clamp(28px,5vw,40px);line-height:1.15;font-weight:800;letter-spacing:-.02em}
+.sub{margin:0 0 28px;text-align:center;color:var(--muted)}
+form{display:flex;gap:10px;max-width:760px;margin:0 auto}
+.field{flex:1;display:flex;align-items:center;gap:10px;padding:0 14px;background:var(--paper);border:2px solid var(--ink);border-radius:10px;min-width:0}
+.field:focus-within{box-shadow:0 0 0 3px rgba(229,37,74,.35)}
+.field input{flex:1;min-width:0;height:50px;border:0;background:none;font:inherit;outline:none}
+button,.btn{font:inherit;cursor:pointer}
+.icon{width:50px;height:50px;flex:none;display:grid;place-items:center;border:2px solid var(--ink);border-radius:10px;background:var(--paper)}
+.go{height:50px;padding:0 24px;border:2px solid var(--ink);border-radius:10px;background:var(--red);color:#fff;font-weight:800;letter-spacing:.03em;box-shadow:3px 3px 0 var(--ink)}
+.go:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+.go:disabled{opacity:.6;cursor:progress}
+:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:16px 0}
+.chip{font-size:12px;padding:4px 12px;border:1px solid #cfc9bb;border-radius:999px;background:var(--paper);color:#3b382f}
+.chip select{font:inherit;border:0;background:none;color:var(--ink);font-weight:600;outline-offset:4px}
+.status{max-width:760px;margin:0 auto 28px;padding:10px 16px;border:1px solid #ddd6c6;border-radius:8px;background:#efebe1;text-align:center;font-size:13px;color:var(--muted)}
+.status.ok{background:var(--ok-bg);border-color:#b9e3c7;color:var(--ok)}
+.status.err{background:var(--err-bg);border-color:#f3b8c2;color:#a3122d}
+.status.busy::before{content:"";display:inline-block;width:12px;height:12px;margin-right:8px;vertical-align:-1px;border:2px solid var(--muted);border-top-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.status.busy::before{animation-duration:3s}}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:26px}
+.card{background:var(--paper);border:2.5px solid var(--ink);border-radius:6px;box-shadow:6px 6px 0 var(--ink);padding:14px;min-width:0}
+.card h2{display:flex;align-items:center;justify-content:space-between;margin:0 0 12px;font-size:15px;font-weight:800}
+.tag{font-size:11px;font-weight:700;padding:2px 8px;border:1px solid #cfc9bb;border-radius:4px;background:#f1ede3;color:var(--muted)}
+.tag.ok{background:var(--ok-bg);border-color:#9fd5b2;color:var(--ok)}
+.frame{position:relative;max-height:640px;overflow:auto;border:2px solid var(--ink);background:#fff}
+.frame img{display:block;width:100%}
+.empty{display:grid;place-items:center;min-height:320px;padding:24px;text-align:center;color:var(--muted);font-size:14px;background:repeating-linear-gradient(135deg,#faf8f2 0 10px,#f3efe5 10px 20px)}
+.dl{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:2;padding:6px 14px;border:2px solid var(--ink);border-radius:8px;background:var(--paper);font-size:13px;font-weight:700;color:inherit;text-decoration:none;box-shadow:2px 2px 0 var(--ink)}
+.resultwrap{position:relative}
+.actions{display:flex;justify-content:center;gap:12px;margin-top:22px}
+.ghost{padding:8px 16px;border:2px solid var(--ink);border-radius:8px;background:var(--paper);font-size:13px;font-weight:600}
+.ghost[aria-pressed=true]{background:var(--ink);color:#fff}
+.hide{display:none!important}
+.cmp{position:relative;line-height:0;--pos:50%;user-select:none}
+.cmp img{width:100%;display:block}
+.cmp .top{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+.cmp .bar{position:absolute;top:0;bottom:0;left:var(--pos);width:4px;margin-left:-2px;background:var(--red)}
+.cmp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize}
+.cmp .lbl{position:absolute;top:10px;line-height:1.4;font-size:12px;font-weight:800;padding:2px 8px;background:var(--ink);color:#fff;border-radius:4px}
+.hist{max-width:760px;margin:36px auto 0;font-size:13px}
+.hist h3{margin:0 0 8px;font-size:13px}
+.hist button{display:block;width:100%;margin:0 0 6px;padding:8px 12px;border:1px solid #ddd6c6;border-radius:8px;background:var(--paper);text-align:left;color:#3b382f;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (max-width:760px){nav,.pill{display:none}header .wrap{justify-content:space-between}.grid{grid-template-columns:1fr}form{flex-wrap:wrap}.go{flex:1 1 100%}.field{flex:1 1 calc(100% - 60px)}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a class="logo" href="#top"><svg width="30" height="26" viewBox="0 0 30 26" aria-hidden="true"><path d="M3 2h17a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-5 5v-5H3a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#fffdf8" stroke="#141414" stroke-width="2"/><path d="M12 9h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-2v4l-4-4h-8a2 2 0 0 1-2-2z" fill="#e5254a" stroke="#141414" stroke-width="2"/></svg>MANGA.TL</a>
+  <span class="pill">ИИ-переводчик манги EN → RU</span>
+  <nav><a href="#top">Главная</a><a href="#history">История</a></nav>
+  <span class="pill">Работает на Claude AI</span>
+</div></header>
+
+<main class="wrap" id="top">
+  <h1>Перевод манги с английского на русский</h1>
+  <p class="sub">Сканлейт за секунды: вставьте ссылку на страницу или загрузите файл.</p>
+
+  <form id="form">
+    <label class="field">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#6c675d" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/></svg>
+      <input id="url" type="text" inputmode="url" autocomplete="off" placeholder="https://site.net/chapter-1/page-12.jpg" aria-label="Ссылка на изображение">
+    </label>
+    <label class="icon" title="Загрузить файл" aria-label="Загрузить файл" tabindex="0">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#141414" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21 11l-9 9a6 6 0 0 1-9-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8"/></svg>
+      <input id="file" type="file" accept="image/jpeg,image/png,image/webp" hidden>
+    </label>
+    <button class="go" id="go" type="submit">Перевести</button>
+  </form>
+
+  <div class="chips">
+    <label class="chip">Стиль: <select id="style"><option value="casual">Живой сканлейт</option><option value="neutral">Нейтральный</option><option value="short">Кратко</option></select></label>
+    <span class="chip">Шрифт: из настроек сервера</span>
+    <span class="chip">Очистка пузырей: автоматическая</span>
+  </div>
+
+  <div class="status" id="status" role="status">Вставьте ссылку или перетащите файл на страницу.</div>
+
+  <section id="results">
+    <div class="grid" id="pair">
+      <article class="card">
+        <h2>Оригинал (English) <span class="tag">EN</span></h2>
+        <div class="frame" id="f1"><div class="empty" id="e1">Здесь появится оригинал страницы</div><img id="orig" alt="Оригинальная страница" class="hide"></div>
+      </article>
+      <article class="card">
+        <h2>Перевод (русский) <span class="tag ok hide" id="okTag">Готово</span></h2>
+        <div class="resultwrap">
+          <a class="dl hide" id="dl" download="translated_page.png" href="#">Скачать PNG</a>
+          <div class="frame" id="f2"><div class="empty" id="e2">Здесь появится перевод</div><img id="res" alt="Переведённая страница" class="hide"></div>
+        </div>
+      </article>
+    </div>
+    <article class="card hide" id="cmpCard">
+      <h2>До / после <span class="tag">Двигайте ползунок</span></h2>
+      <div class="frame"><div class="cmp" id="cmp">
+        <img id="cOrig" alt="Оригинал"><div class="top"><img id="cRes" alt="Перевод"></div>
+        <span class="lbl" style="right:10px">До</span><span class="lbl" style="left:10px">После</span>
+        <div class="bar"></div><input type="range" min="0" max="100" value="50" id="range" aria-label="Положение ползунка">
+      </div></div>
+    </article>
+    <div class="actions hide" id="actions"><button class="ghost" id="mode" type="button" aria-pressed="false">Режим ползунка (до / после)</button></div>
+  </section>
+
+  <section class="hist hide" id="history"><h3>Недавние ссылки</h3><div id="histList"></div></section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const DEF = $('#url').placeholder;
+let file = null, timer = null, resSrc = '';
+
+const setStatus = (kind, text) => { const s = $('#status'); s.className = 'status ' + kind; s.textContent = text; };
+const plural = (n, f) => f[n % 10 === 1 && n % 100 !== 11 ? 0 : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 1 : 2];
+
+$('#file').onchange = e => { file = e.target.files[0] || null; if (file) { $('#url').value = ''; $('#url').placeholder = 'Файл: ' + file.name; } };
+$('#url').oninput = () => { if ($('#url').value) { file = null; $('#file').value = ''; $('#url').placeholder = DEF; } };
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault();
+  const f = e.dataTransfer.files[0];
+  if (f) { file = f; $('#url').value = ''; $('#url').placeholder = 'Файл: ' + f.name; setStatus('', 'Файл выбран. Нажмите «Перевести».'); }
+});
+
+// История ссылок
+const getHist = () => { try { return JSON.parse(localStorage.getItem('mtl_hist') || '[]'); } catch { return []; } };
+function remember(u) { try { localStorage.setItem('mtl_hist', JSON.stringify([u, ...getHist().filter(x => x !== u)].slice(0, 6))); } catch {} renderHist(); }
+function renderHist() {
+  const h = getHist(), box = $('#histList'); box.textContent = '';
+  $('#history').classList.toggle('hide', !h.length);
+  h.forEach(u => { const b = document.createElement('button'); b.type = 'button'; b.textContent = u; b.onclick = () => { $('#url').value = u; file = null; scrollTo({ top: 0, behavior: 'smooth' }); }; box.append(b); });
+}
+renderHist();
+
+function show(d, sec) {
+  resSrc = 'data:image/png;base64,' + d.result;
+  const origSrc = `data:${d.mime};base64,${d.original}`;
+  for (const [id, src] of [['orig', origSrc], ['res', resSrc], ['cOrig', origSrc], ['cRes', resSrc]]) { const i = $('#' + id); i.src = src; i.classList.remove('hide'); }
+  $('#e1').classList.add('hide'); $('#e2').classList.add('hide');
+  $('#okTag').classList.remove('hide'); $('#dl').classList.remove('hide'); $('#dl').href = resSrc;
+  $('#actions').classList.remove('hide');
+  setStatus('ok', `Готово за ${sec.toFixed(1)} сек • Заменено ${d.blocks} ${plural(d.blocks, ['облако', 'облака', 'облаков'])}`);
+}
+
+$('#form').onsubmit = async e => {
+  e.preventDefault();
+  const url = $('#url').value.trim();
+  if (!url && !file) return setStatus('err', 'Вставьте ссылку на изображение или загрузите файл.');
+  const fd = new FormData();
+  file ? fd.append('file', file) : fd.append('url', url);
+  fd.append('style', $('#style').value);
+  const t0 = performance.now();
+  $('#go').disabled = true;
+  setStatus('busy', 'Распознаю текст и перевожу…');
+  timer = setInterval(() => setStatus('busy', `Распознаю текст и перевожу… ${Math.round((performance.now() - t0) / 1000)} с`), 1000);
+  try {
+    const r = await fetch('/api/translate', { method: 'POST', body: fd });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || `Ошибка сервера (${r.status})`);
+    show(d, (performance.now() - t0) / 1000);
+    if (!file) remember(url);
+  } catch (err) {
+    setStatus('err', err instanceof TypeError ? 'Не удалось связаться с сервером. Проверьте, что web.py запущен.' : err.message);
+  } finally { clearInterval(timer); $('#go').disabled = false; }
+};
+
+// До/после
+$('#mode').onclick = () => {
+  const on = $('#mode').getAttribute('aria-pressed') !== 'true';
+  $('#mode').setAttribute('aria-pressed', on);
+  $('#pair').classList.toggle('hide', on); $('#cmpCard').classList.toggle('hide', !on);
+  $('#mode').textContent = on ? 'Показать рядом' : 'Режим ползунка (до / после)';
+};
+$('#range').oninput = e => $('#cmp').style.setProperty('--pos', e.target.value + '%');
+
+// Синхронная прокрутка двух колонок
+let lock = false;
+[['#f1', '#f2'], ['#f2', '#f1']].forEach(([a, b]) => $(a).addEventListener('scroll', () => {
+  if (lock) return; lock = true; $(b).scrollTop = $(a).scrollTop; requestAnimationFrame(() => lock = false);
+}));
+</script>
+</body>
+</html>
