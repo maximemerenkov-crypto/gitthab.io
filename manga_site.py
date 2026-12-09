@@ -1,4 +1,4 @@
-"""MANGA.TL — сайт-переводчик манги EN → RU (Gemini API) в одном файле.
+z"""MANGA.TL — сайт-переводчик манги EN → RU (Gemini API) в одном файле.
 
 Запуск:
     pip install -r requirements.txt
@@ -571,4 +571,8 @@ def _wrap(
             if not current or _text_width(draw, candidate, font) <= max_width:
                 current = candidate
             else:
-                
+                lines.append(current)
+                current = word
+        if current:
+            lines.append(current)
+    return lines or [text]
