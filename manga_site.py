@@ -1,4 +1,4 @@
-z"""MANGA.TL — сайт-переводчик манги EN → RU (Gemini API) в одном файле.
+"""MANGA.TL — сайт-переводчик манги EN → RU (Gemini API) в одном файле.
 
 Запуск:
     pip install -r requirements.txt
@@ -576,3 +576,548 @@ def _wrap(
         if current:
             lines.append(current)
     return lines or [text]
+
+
+def _line_height(draw: ImageDraw.ImageDraw, font: ImageFont.ImageFont) -> int:
+    bbox = draw.textbbox((0, 0), "AgЖ", font=font)
+    h = int(bbox[3] - bbox[1])
+    return max(10, int(h * LINE_SPACING))
+
+
+def _fit_font(
+    draw: ImageDraw.ImageDraw,
+    text: str,
+    fonts: FontProvider,
+    box_w: int,
+    box_h: int,
+) -> tuple[ImageFont.ImageFont, list[str], int]:
+    """Подбирает максимальный размер шрифта, помещающийся в прямоугольник."""
+    inner_w = max(12, int(box_w * 0.92))
+    inner_h = max(12, int(box_h * 0.92))
+
+    chosen_font = fonts.get(MIN_FONT_SIZE)
+    chosen_lines = _wrap(draw, text, chosen_font, inner_w)
+    chosen_lh = _line_height(draw, chosen_font)
+
+    for size in range(MAX_FONT_SIZE, MIN_FONT_SIZE - 1, -1):
+        font = fonts.get(size)
+        lines = _wrap(draw, text, font, inner_w)
+        lh = _line_height(draw, font)
+        total_h = len(lines) * lh
+        max_w = max((_text_width(draw, ln, font) for ln in lines), default=0)
+        if max_w <= inner_w and total_h <= inner_h:
+            return font, lines, lh
+
+    return chosen_font, chosen_lines, chosen_lh
+
+
+def render_translated_page(
+    image_bytes: bytes,
+    blocks: Sequence[TextBlock],
+    translations: dict[int, str],
+    fonts: FontProvider,
+) -> bytes:
+    """Закрашивает распознанные блоки и вписывает русский перевод."""
+    try:
+        base_img = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    except (OSError, Image.DecompressionBombError) as exc:
+        raise TypesettingError("Не удалось открыть изображение для отрисовки.") from exc
+
+    arr = np.asarray(base_img)
+    canvas = base_img.copy()
+    draw = ImageDraw.Draw(canvas)
+    size = canvas.size
+
+    rendered_any = False
+    for block in blocks:
+        ru = translations.get(block.index, "").strip()
+        if not ru:
+            continue
+
+        rect, fill_color, is_flat = _choose_area(arr, block.bbox, size)
+        x0, y0, x1, y1 = rect
+        box_w = max(16, x1 - x0)
+        box_h = max(16, y1 - y0)
+
+        if is_flat:
+            draw.rectangle([x0, y0, x1, y1], fill=fill_color)
+        else:
+            pad = 4
+            px0, py0 = max(0, x0 - pad), max(0, y0 - pad)
+            px1, py1 = min(size[0], x1 + pad), min(size[1], y1 + pad)
+            draw.rounded_rectangle(
+                [px0, py0, px1, py1],
+                radius=10,
+                fill=fill_color,
+            )
+
+        font, lines, lh = _fit_font(draw, ru, fonts, box_w, box_h)
+        is_dark_bg = _luminance(fill_color) < 130
+        text_color = (248, 248, 250) if is_dark_bg else (18, 18, 22)
+        outline_color = (18, 18, 22) if is_dark_bg else (255, 255, 255)
+
+        total_h = len(lines) * lh
+        start_y = y0 + max(0, (box_h - total_h) // 2)
+
+        for idx, line in enumerate(lines):
+            lw = _text_width(draw, line, font)
+            tx = x0 + max(0, (box_w - lw) // 2)
+            ty = start_y + idx * lh
+            stroke = 2 if not is_flat else 1
+            draw.text(
+                (tx, ty),
+                line,
+                font=font,
+                fill=text_color,
+                stroke_width=stroke,
+                stroke_fill=outline_color,
+            )
+
+        rendered_any = True
+
+    if not rendered_any:
+        raise NoTextFoundError(
+            "На странице не нашлось английского текста для перевода."
+        )
+
+    out = io.BytesIO()
+    canvas.save(out, format="JPEG", quality=90, optimize=True)
+    return out.getvalue()
+
+
+# ============================================================================
+# Веб-приложение (FastAPI + Tokyo Scanlation UI)
+# ============================================================================
+
+HTML_PAGE = """<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MANGA.TL — Tokyo Scanlation EN → RU</title>
+  <style>
+    :root {
+      --bg: #0b0c10;
+      --panel: #13151d;
+      --panel-2: #191c27;
+      --line: #272c3d;
+      --ink: #f3f5f8;
+      --muted: #98a0b3;
+      --accent: #ff2e55;
+      --accent-2: #ff6b86;
+      --ok: #25d08a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(circle at 85% 0%, rgba(255, 46, 85, 0.14), transparent 42%),
+        radial-gradient(circle at 10% 100%, rgba(77, 124, 255, 0.10), transparent 45%),
+        var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+    }
+    .wrap {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 24px 18px 56px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 24px;
+    }
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+    .brand-tag {
+      font-size: 11px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      color: var(--accent-2);
+      background: rgba(255, 46, 85, 0.12);
+      border: 1px solid rgba(255, 46, 85, 0.35);
+      padding: 3px 8px;
+      border-radius: 4px;
+      font-weight: 700;
+    }
+    h1 {
+      margin: 0;
+      font-size: 24px;
+      letter-spacing: 0.04em;
+    }
+    .sub {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.35);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 720px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 7px;
+    }
+    input[type="text"],
+    input[type="file"],
+    select {
+      width: 100%;
+      background: var(--panel-2);
+      color: var(--ink);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 11px 13px;
+      font-size: 14px;
+      outline: none;
+    }
+    input[type="text"]:focus,
+    select:focus {
+      border-color: var(--accent);
+    }
+    .actions {
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    button {
+      background: linear-gradient(135deg, var(--accent), #d61c40);
+      color: #fff;
+      border: 0;
+      border-radius: 10px;
+      padding: 12px 22px;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .status {
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .error {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: rgba(255, 46, 85, 0.14);
+      border: 1px solid rgba(255, 46, 85, 0.45);
+      color: #ff9cb0;
+      font-size: 14px;
+      display: none;
+    }
+    .result {
+      margin-top: 24px;
+      display: none;
+    }
+    .result-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      color: var(--ok);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .result img {
+      width: 100%;
+      height: auto;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      display: block;
+    }
+    .dl-link {
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 13px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+    }
+    .blocks {
+      margin-top: 16px;
+      display: grid;
+      gap: 8px;
+    }
+    .blk {
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+    .blk .en { color: var(--muted); }
+    .blk .ru { color: var(--ink); margin-top: 3px; font-weight: 500; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <h1>MANGA.TL</h1>
+        <span class="brand-tag">Tokyo Scanlation</span>
+      </div>
+      <div class="sub">Автоперевод страниц манги EN → RU · EasyOCR + Gemini</div>
+    </header>
+
+    <form id="form" class="card">
+      <div class="grid">
+        <div>
+          <label for="image_url">Ссылка на страницу (JPG / PNG / WEBP)</label>
+          <input id="image_url" name="image_url" type="text" placeholder="[https://example.com/page-01.jpg](https://example.com/page-01.jpg)" />
+        </div>
+        <div>
+          <label for="file">Или загрузить файл со страницы</label>
+          <input id="file" name="file" type="file" accept="image/jpeg,image/png,image/webp" />
+        </div>
+      </div>
+
+      <div style="margin-top: 14px; max-width: 320px;">
+        <label for="style">Стиль локализации</label>
+        <select id="style" name="style">
+          <option value="">Естественный разговорный (по умолчанию)</option>
+          <option value="сёнен / динамичный экшен">Сёнен / динамичный экшен</option>
+          <option value="повседневность / комедия">Повседневность / комедия</option>
+          <option value="мрачный драматичный / сэйнэн">Мрачный драматичный / сэйнэн</option>
+        </select>
+      </div>
+
+      <div class="actions">
+        <button id="submitBtn" type="submit">Перевести страницу</button>
+        <span id="status" class="status">Выберите файл или вставьте прямую ссылку на картинку.</span>
+      </div>
+
+      <div id="error" class="error"></div>
+    </form>
+
+    <section id="result" class="card result">
+      <div class="result-head">
+        <span class="badge" id="summary">Готово</span>
+        <a id="downloadLink" class="dl-link" download="translated_manga.jpg">Скачать JPG</a>
+      </div>
+      <img id="outputImg" alt="Переведённая страница манги" />
+      <div id="blocks" class="blocks"></div>
+    </section>
+  </div>
+
+  <script>
+    const form = document.getElementById("form");
+    const btn = document.getElementById("submitBtn");
+    const statusEl = document.getElementById("status");
+    const errorEl = document.getElementById("error");
+    const resultEl = document.getElementById("result");
+    const imgEl = document.getElementById("outputImg");
+    const dlEl = document.getElementById("downloadLink");
+    const summaryEl = document.getElementById("summary");
+    const blocksEl = document.getElementById("blocks");
+
+    function showError(msg) {
+      errorEl.textContent = msg;
+      errorEl.style.display = "block";
+      resultEl.style.display = "none";
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorEl.style.display = "none";
+
+      const urlVal = document.getElementById("image_url").value.trim();
+      const fileInput = document.getElementById("file");
+      const hasFile = fileInput.files && fileInput.files.length > 0;
+
+      if (!urlVal && !hasFile) {
+        showError("Укажите ссылку на изображение или выберите файл.");
+        return;
+      }
+
+      const fd = new FormData();
+      if (urlVal) fd.append("image_url", urlVal);
+      if (hasFile) fd.append("file", fileInput.files[0]);
+      const styleVal = document.getElementById("style").value;
+      if (styleVal) fd.append("style", styleVal);
+
+      btn.disabled = true;
+      statusEl.textContent = "Распознаём текст и переводим через Gemini...";
+
+      try {
+        const resp = await fetch("/api/translate", { method: "POST", body: fd });
+        const data = await resp.json();
+        if (!resp.ok) {
+          showError(data.error || "Ошибка при переводе страницы.");
+          return;
+        }
+        const dataUrl = "data:image/jpeg;base64," + data.image_base64;
+        imgEl.src = dataUrl;
+        dlEl.href = dataUrl;
+        summaryEl.textContent = `Переведено блоков: ${data.translated_count} из ${data.total_blocks}`;
+
+        blocksEl.innerHTML = "";
+        for (const item of data.items || []) {
+          const row = document.createElement("div");
+          row.className = "blk";
+          row.innerHTML = `<div class="en">EN: ${escapeHtml(item.en)}</div><div class="ru">RU: ${escapeHtml(item.ru || "[пропущено]")}</div>`;
+          blocksEl.appendChild(row);
+        }
+        resultEl.style.display = "block";
+      } catch (err) {
+        showError("Сетевая ошибка при обращении к серверу.");
+      } finally {
+        btn.disabled = false;
+        statusEl.textContent = "Готово. Можно перевести следующую страницу.";
+      }
+    });
+
+    function escapeHtml(s) {
+      return String(s)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+  </script>
+</body>
+</html>
+"""
+
+
+def create_app() -> FastAPI:
+    settings = load_settings()
+    logging.basicConfig(
+        level=getattr(logging, settings.log_level, logging.INFO),
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    )
+
+    app = FastAPI(title="MANGA.TL", version="1.0.0")
+    ocr = OCRReader(languages=("en",), use_gpu=settings.ocr_gpu)
+    translator = GeminiTranslator(
+        api_key=settings.gemini_api_key,
+        model=settings.gemini_model,
+    )
+    fonts = FontProvider(settings.font_path)
+    semaphore = asyncio.Semaphore(settings.max_concurrent_jobs)
+
+    @app.get("/", response_class=HTMLResponse)
+    async def index() -> str:
+        return HTML_PAGE
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    @app.post("/api/translate")
+    async def translate_page(
+        image_url: str = Form(default=""),
+        style: str = Form(default=""),
+        file: UploadFile | None = File(default=None),
+    ) -> JSONResponse:
+        async with semaphore:
+            try:
+                if file is not None and file.filename:
+                    raw_bytes = await file.read()
+                    if not raw_bytes:
+                        raise DownloadError("Загруженный файл пуст.")
+                    if len(raw_bytes) > settings.max_image_bytes:
+                        raise DownloadError(
+                            f"Файл слишком большой (максимум {settings.max_image_bytes // 1024 // 1024} МБ)."
+                        )
+                    _verify_image(raw_bytes)
+                elif image_url.strip():
+                    raw_bytes = await download_image(
+                        image_url.strip(),
+                        timeout=settings.download_timeout,
+                        max_bytes=settings.max_image_bytes,
+                    )
+                else:
+                    raise DownloadError("Укажите ссылку на картинку или загрузите файл.")
+
+                blocks = await asyncio.to_thread(ocr.read_blocks, raw_bytes)
+                if not blocks:
+                    raise NoTextFoundError(
+                        "На странице не удалось найти английский текст."
+                    )
+
+                translations = await translator.translate(
+                    blocks, style=style.strip() or None
+                )
+                rendered_bytes = await asyncio.to_thread(
+                    render_translated_page,
+                    raw_bytes,
+                    blocks,
+                    translations,
+                    fonts,
+                )
+
+                items = [
+                    {
+                        "id": b.index,
+                        "en": b.text,
+                        "ru": translations.get(b.index, ""),
+                    }
+                    for b in blocks
+                ]
+                translated_count = sum(1 for it in items if it["ru"].strip())
+
+                return JSONResponse(
+                    {
+                        "image_base64": base64.b64encode(rendered_bytes).decode("ascii"),
+                        "total_blocks": len(blocks),
+                        "translated_count": translated_count,
+                        "items": items,
+                    }
+                )
+            except PageTranslationError as exc:
+                return JSONResponse(
+                    status_code=400,
+                    content={"error": exc.user_message},
+                )
+            except Exception as exc:
+                logger.exception("Unexpected error during translation")
+                return JSONResponse(
+                    status_code=500,
+                    content={"error": f"Внутренняя ошибка сервера: {exc}"},
+                )
+
+    return app
+
+
+if __name__ == "__main__":
+    cfg = load_settings()
+    uvicorn.run(
+        "manga_site:create_app",
+        factory=True,
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "8000")),
+        reload=False,
+    )
