@@ -571,4 +571,4 @@ def _wrap(
             if not current or _text_width(draw, candidate, font) <= max_width:
                 current = candidate
             else:
-                lines.
+                
